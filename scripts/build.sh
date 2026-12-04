@@ -34,12 +34,17 @@ branch=$(printf '%s' "${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-main}}" | tr -c 'A-Z
 default_branch=${DEFAULT_BRANCH:-main}
 cache_repo="${BUILD_CACHE_REGISTRY}/cache/${APP}"
 
-set -- --builder "$builder" --push --tag "$IMAGE"
+# zstd layers: gzip extraction is single-threaded per layer and dominated the
+# `Initialize containers` step on ARC (9 GiB test image: 149 s to unpack on an
+# idle node); zstd unpacks several times faster and every docker >= 23 pulls it.
+set -- --builder "$builder" \
+  --output "type=image,push=true,compression=zstd,force-compression=true,oci-mediatypes=true" \
+  --tag "$IMAGE"
 [ -n "${EXTRA_IMAGE:-}" ] && set -- "$@" --tag "$EXTRA_IMAGE"
 set -- "$@" \
   --cache-from "type=registry,ref=${cache_repo}:${branch}" \
   --cache-from "type=registry,ref=${cache_repo}:${default_branch}" \
-  --cache-to "type=registry,ref=${cache_repo}:${branch},mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true"
+  --cache-to "type=registry,ref=${cache_repo}:${branch},mode=max,image-manifest=true,oci-mediatypes=true,compression=zstd,force-compression=true,ignore-error=true"
 
 echo "[INFO] buildkit layer cache: ${cache_repo}:${branch} (fallback :${default_branch})"
 docker buildx build "$@" --file "$DOCKERFILE" "$CONTEXT" "${extra_args[@]}"
