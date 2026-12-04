@@ -7,6 +7,7 @@ A GitHub Action for building Docker images and pushing them to a container regis
 - Builds Docker images using specified Dockerfile and context
 - Supports custom registry authentication
 - Pushes built images to the specified container registry
+- On runners that export `BUILD_CACHE_REGISTRY` (ARC `hetzner-ci`), builds with a BuildKit layer cache in that registry (`cache/<app>:<branch>`, falling back to the default branch) and pushes straight from BuildKit
 
 ## Usage
 
@@ -24,7 +25,7 @@ jobs:
   build:
     steps:
       - uses: packhelp/build@v2
-        runs-on: [self-hosted, deploy]
+        runs-on: hetzner-ci
         with:
           app: myapp
           registry_address: ${{ vars.DOCKER_REGISTRY_ADDRESS }}
@@ -48,3 +49,13 @@ jobs:
 | `target` | Target build stage to build | No | - |
 | `platforms` | Platforms to build for (e.g., linux/amd64,linux/arm64) | No | - |
 | `push` | Whether to push the image after building | No | `true` |
+
+## Layer cache
+
+When the runner exports `BUILD_CACHE_REGISTRY` (the ARC runners in the Hetzner cluster set it to the in-cluster CI registry), the action:
+
+- creates a `docker-container` builder that trusts that registry over plain HTTP,
+- runs `docker buildx build --push` with `--cache-from`/`--cache-to type=registry,ref=<registry>/cache/<app>:<branch>,mode=max`, falling back to the default branch's cache on a miss,
+- skips the separate `docker tag`/`docker push` steps (both tags are pushed by BuildKit).
+
+Without the variable nothing changes: plain `docker buildx build`, then `docker push`. `registry_username`/`registry_password` may be left empty for registries without auth.
